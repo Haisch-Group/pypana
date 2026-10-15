@@ -5,7 +5,7 @@ This module provides a class to store the data and perform calculations on it
 
 import contextlib
 import copy
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Sequence
 from pathlib import Path
 from textwrap import dedent
 from typing import Annotated, Any, ClassVar, Literal, Self, overload
@@ -18,8 +18,12 @@ from rich import inspect
 from scipy.optimize import curve_fit
 from tqdm import tqdm
 
-from pypana.analysis.lognormal import LogNormalFit, LogNormalFitType, ModeLognormalFit
-from pypana.analysis.lognormal.fit import Fit
+from pypana.analysis.distribution import (
+    DistributionFit,
+    LogNormalMode,
+    LogSpaceMode,
+)
+from pypana.analysis.distribution.fit import Fit
 from pypana.console import console
 from pypana.data.collection_efficiency import CollectionEfficiency
 from pypana.data.defs import DataType, DataTypeLike, FloatArray, Quantity
@@ -60,7 +64,7 @@ class InstrumentData(BaseModel, Debuggable):
         description="Other info about the measurements that might be required.",
     )
 
-    outline_fit: tuple[Quantity, ModeLognormalFit] | None = Field(
+    outline_fit: tuple[Quantity, LogNormalMode] | None = Field(
         default=None,
         description="The outline fit over all measurements and the quantity it was fitted on.",
     )
@@ -381,34 +385,34 @@ class InstrumentData(BaseModel, Debuggable):
     def fit(
         self,
         *,
-        fit_type: LogNormalFitType | Literal["outline"] = "mode",
+        outline: bool = False,
         modes: int | None = 1,
+        families: Sequence[type[LogSpaceMode]] = (LogNormalMode,),
         loss: Literal["linear", "soft_l1", "huber", "cauchy", "arctan"] = "linear",
         outlier_scale: float = 0.05,
-    ) -> LogNormalFit | None:
+    ) -> DistributionFit | None:
         """Fits the function to the all :class:`pypana.data.size_distribution.SizeDistribution` of the Measurement.
 
         The model is fitted against the contents of each bin.
         Bins holding ``NaN`` are treated as missing and are ignored.
 
         Args:
-            fit_type: ``"mode"`` for a single lognormal mode,
-                ``"mixture"`` for multiple modes for each SizeDistribution. ``"outline"`` treats the peak of each
-                :class:`pypana.data.size_distribution.SizeDistribution` as one data point to fit an outline lognormal
-                over multiple SizeDistributions together. Failed fits are ignored in this case.
-            modes: Number of modes to fit or autodetect with BIC. Only used for ``"mixture"``. For vastly different measurement results,
+            outline: Treat the peak of each :class:`pypana.data.size_distribution.SizeDistribution` as one data point
+                to fit an outline lognormal over multiple SizeDistributions together. Failed fits are ignored in this case.
+            modes: Number of modes to fit or ``None`` to autodetect it with BIC. For vastly different measurement results,
                 it is advised to automatically detect the number of modes with ``modes=None``.
+            families: The mode classes to fit.
             loss: The residual loss function used for fitting. If ``"linear"`` becomes unstable, try ``"soft_l1"``.
             outlier_scale: Residual relative magnitude at which a bin is treated as outlier.
                 Ignored for ``loss="linear"``.
 
         Returns:
-            The fit if ``fit_type="outline"`` was selected.
+            The fit if ``outline=True`` was selected.
 
         Raises:
             ParticleAnalysisError: If no :class:`pypana.data.measurement.Measurement` is present.
         """
-        if fit_type == "outline":
+        if outline:
             quantities = {
                 q for m in self.measurements.values() for q in m.distributions
             }
@@ -421,7 +425,6 @@ class InstrumentData(BaseModel, Debuggable):
             (quantity,) = quantities
 
             self.fit(
-                fit_type="mode",
                 loss=loss,
                 outlier_scale=outlier_scale,
             )
@@ -430,7 +433,7 @@ class InstrumentData(BaseModel, Debuggable):
                 _fit.peak
                 for m in self.measurements.values()
                 if isinstance(
-                    _fit := m.distributions[quantity].distribution_fit, ModeLognormalFit
+                    _fit := m.distributions[quantity].distribution_fit, LogNormalMode
                 )
             ]
 
@@ -439,25 +442,25 @@ class InstrumentData(BaseModel, Debuggable):
 
             d_p, heights = np.array(peaks).T
 
-            def outline(
+            def outline_func(
                 x: FloatArray,
                 amplitude: np.floating,
                 sigma: np.floating,
                 mu: np.floating,
             ) -> FloatArray:
                 return np.asarray(
-                    amplitude * np.exp(-((np.log(x) - mu) ** 2) / (2 * sigma**2)),
+                    amplitude * np.exp(-((np.log10(x) - mu) ** 2) / (2 * sigma**2)),
                     dtype=float,
                 )
 
             popt, _ = curve_fit(
-                outline,
+                outline_func,
                 d_p,
                 heights,
                 p0=[
                     heights.max(),
-                    np.log(1.25),
-                    float(np.log(d_p[int(np.argmax(heights))])),
+                    np.log10(1.25),
+                    float(np.log10(d_p[int(np.argmax(heights))])),
                 ],
                 bounds=([0.0, 1e-6, -np.inf], [np.inf, np.inf, np.inf]),
                 loss=loss,
@@ -466,8 +469,8 @@ class InstrumentData(BaseModel, Debuggable):
             )
             amplitude, sigma, mu = popt
 
-            outline_fit = ModeLognormalFit(
-                n=amplitude * sigma * np.sqrt(2 * np.pi) / np.log(10),
+            outline_fit = LogNormalMode.from_log10(
+                n=amplitude * sigma * np.sqrt(2 * np.pi),
                 sigma=sigma,
                 mu=mu,
             )
@@ -475,19 +478,16 @@ class InstrumentData(BaseModel, Debuggable):
 
             return outline_fit
 
-        if fit_type in ["mode", "mixture"]:
-            for measurement in tqdm(self.measurements.values()):
-                with contextlib.suppress(ParticleAnalysisError, RuntimeError):
-                    measurement.fit(
-                        fit_type=fit_type,
-                        modes=modes,
-                        loss=loss,
-                        outlier_scale=outlier_scale,
-                    )
+        for measurement in tqdm(self.measurements.values()):
+            with contextlib.suppress(ParticleAnalysisError, RuntimeError):
+                measurement.fit(
+                    modes=modes,
+                    families=families,
+                    loss=loss,
+                    outlier_scale=outlier_scale,
+                )
 
-            return None
-
-        raise ParticleAnalysisError
+        return None
 
     def histogram(
         self,
@@ -558,7 +558,7 @@ class InstrumentData(BaseModel, Debuggable):
             secondary (str | Callable[[FloatArray], FloatArray]): The additional function to plot.
                 ``"cdf"`` plots the cumulative sum on a secondary axis. ``"fit_pdf"`` and ``"fit_cdf"`` plot the fit
                 of the first measurement of each subplot; a mixture also shows its individual modes dashed.
-                ``"outline"`` plots the fit from ``fit(fit_type="outline")`` in every subplot. A callable computes
+                ``"outline"`` plots the fit from ``fit(outline=True)`` in every subplot. A callable computes
                 custom secondary data. Defaults to ``None``.
             save_as (str | None): The path where to save the figure. Defaults to ``None`` which does not save.
             legend (bool): Whether to show the legend. Defaults to ``True``.
@@ -690,7 +690,7 @@ class InstrumentData(BaseModel, Debuggable):
         if secondary == "outline":
             if self.outline_fit is None:
                 raise ParticleAnalysisError(
-                    "No outline fitted. Call fit(fit_type='outline') first."
+                    "No outline fitted. Call fit(outline=True) first."
                 )
 
             outline_quantity, _secondary = self.outline_fit

@@ -4,13 +4,13 @@ This module provides a class to stores a scan of any supported aerosol measureme
 This data can then be used for further unified analysis.
 """
 
-from collections.abc import Hashable
+from collections.abc import Hashable, Sequence
 from datetime import datetime
 from typing import Any, Literal, Self, overload
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from pypana.analysis.lognormal import LogNormalFit, LogNormalFitType
+from pypana.analysis.distribution import DistributionFit, LogNormalMode, LogSpaceMode
 from pypana.data.bin_axis import BinAxis, DiameterTypes
 from pypana.data.defs import DataType, DataTypeLike, FloatArray, Quantity
 from pypana.data.defs.data_type_str import DataTypeStr
@@ -253,19 +253,19 @@ class Measurement(BaseModel, Debuggable):
     def fit(
         self,
         *,
-        fit_type: LogNormalFitType = "mode",
         modes: int | None = 1,
+        families: Sequence[type[LogSpaceMode]] = (LogNormalMode,),
         loss: Literal["linear", "soft_l1", "huber", "cauchy", "arctan"] = "linear",
         outlier_scale: float = 0.05,
-    ) -> LogNormalFit | None:
+    ) -> DistributionFit | None:
         """Fits the function to the all :class:`pypana.data.size_distribution.SizeDistribution` of the Measurement.
 
         The model is fitted against the contents of each bin.
         Bins holding ``NaN`` are treated as missing and are ignored.
 
         Args:
-            fit_type: ``"mode"`` for a single lognormal mode, ``"mixture"`` for multiple modes.
-            modes: Number of modes to fit or autodetect with BIC. Only used for ``"mixture"``.
+            modes: Number of modes to fit or ``None`` to autodetect it with BIC.
+            families: The mode classes to fit.
             loss: The residual loss function used for fitting. If ``"linear"`` becomes unstable, try ``"soft_l1"``.
             outlier_scale: Residual relative magnitude at which a bin is treated as outlier.
                 Ignored for ``loss="linear"``.
@@ -276,13 +276,13 @@ class Measurement(BaseModel, Debuggable):
         Raises:
             ParticleAnalysisError: If no SizeDistribution is present.
         """
-        fits: list[LogNormalFit] = []
+        fits: list[DistributionFit] = []
 
         for distribution in self.distributions.values():
             fits.append(
                 distribution.fit(
-                    fit_type=fit_type,
                     modes=modes,
+                    families=families,
                     loss=loss,
                     outlier_scale=outlier_scale,
                 )

@@ -1,19 +1,19 @@
 """The SizeDistribution, it holds the data of the chosen :class:`~pypana.data.defs.quantity.Quantity`."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import cached_property
+from itertools import product
 from typing import ClassVar, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 from scipy.optimize import curve_fit
-from scipy.stats import lognorm
 
-from pypana.analysis.lognormal import (
-    LogNormalFit,
-    LogNormalFitType,
-    MixtureLognormalFit,
-    ModeLognormalFit,
+from pypana.analysis.distribution import (
+    DistributionFit,
+    LogNormalMode,
+    LogSpaceMode,
+    MixtureFit,
 )
 from pypana.console import console
 from pypana.data.bin_axis import BinAxis
@@ -57,7 +57,7 @@ class SizeDistribution(BaseModel, Debuggable):
         "from another quantity (e.g. dV from dN). Normalization conversion "
         "(Δ ↔ Δ/dlogdp) does not count as derivation.",
     )  # unsupported now, for when conversions are implemented.
-    distribution_fit: LogNormalFit | None = None
+    distribution_fit: DistributionFit | None = None
 
     _action_log: list[str] = PrivateAttr(default_factory=list)
 
@@ -73,13 +73,12 @@ class SizeDistribution(BaseModel, Debuggable):
         "delta_dlogdp": "raw_delta_dlogdp",
     }
 
-    MAX_AUTO_FIT_MODES: ClassVar[int] = 5
-    """Maximum number of :class:`pypana.analysis.lognormal.modelognormalfit.ModeLognormalFit` to fit."""
+    MAX_AUTO_FIT_MODES: ClassVar[int] = 4
+    """Maximum number of :class:`pypana.analysis.distribution.lognormalmode.LogNormalMode` to fit."""
 
-    MAX_SIGMA: ClassVar[float] = np.log(3)
-    """Maximum sigma for each individual :class:`pypana.analysis.lognormal.modelognormalfit.ModeLognormalFit` to fit.
-    Translates to a geometric standard deviation of 3.
-    """
+    MAX_SIGMA: ClassVar[float] = np.log10(3)
+    """Maximum sigma in decades for each individual :class:`pypana.analysis.distribution.lognormalmode.LogNormalMode`
+    to fit. Translates to a geometric standard deviation of 3."""
 
     BIC_MARGIN_COEFFICIENT: ClassVar[float] = 2.2
     r"""Scales the minimum BIC improvement required per added mode.
@@ -168,46 +167,73 @@ class SizeDistribution(BaseModel, Debuggable):
 
         return self.axis.d_p[np.searchsorted(cumulative, quantiles)]
 
-    def _fit_mixture(self, modes: int) -> tuple[MixtureLognormalFit, FloatArray]:
-        """Fits count ``modes`` lognormal modes to the distribution.
+    def _fit_modes(
+        self,
+        families: Sequence[type[LogSpaceMode]],
+        loss: Literal["linear", "soft_l1", "huber", "cauchy", "arctan"],
+        outlier_scale: float,
+        initial: Sequence[LogSpaceMode] | None = None,
+    ) -> tuple[DistributionFit, float]:
+        """Fits one mode per entry of ``families`` to the distribution.
 
         Args:
-            modes: Number of modes.
+            families: The mode class of each mode, ordered by seed position.
+            loss: The residual loss function used for fitting.
+            outlier_scale: Residual relative magnitude at which a bin is treated as outlier.
+            initial: The modes to start from instead of the seeds, one for each entry of ``families``.
 
         Returns:
-            The fit and its residuals.
+            The fit and its BIC.
+
+        Raises:
+            ParticleAnalysisError: If an initial mode is outside the bounds of the fit.
         """
+        modes = len(families)
+
         # NaN bins are ignored
         measured = np.isfinite(self.delta)
-        d_lower = self.axis.d_lower[measured]
-        d_upper = self.axis.d_upper[measured]
+        u_lower = np.log10(self.axis.d_lower[measured])
+        u_upper = np.log10(self.axis.d_upper[measured])
         values = self.delta[measured]
-
-        def binned(_: FloatArray | None, *params: np.floating) -> FloatArray:
-            summed = np.zeros(d_lower.size)
-
-            for i in range(modes):
-                n, sigma, mu = params[3 * i : 3 * i + 3]
-                scale = np.exp(mu)
-                summed += n * (
-                    lognorm.cdf(d_upper, s=sigma, loc=0, scale=scale)
-                    - lognorm.cdf(d_lower, s=sigma, loc=0, scale=scale)
-                )
-
-            return np.asarray(summed, dtype=float)
 
         p0: list[float] = []
         lower: list[float] = []
         upper: list[float] = []
+        edges = [0]
 
-        for geo_mean in self._mixture_seeds(modes):
-            p0 += [
-                self.total / modes,
-                np.log(1.25),  # assume monodisperse particles per mode
-                np.log(geo_mean),
-            ]
-            lower += [0.0, 1e-6, -np.inf]
-            upper += [np.inf, self.MAX_SIGMA, np.inf]
+        for i, (family, seed) in enumerate(
+            zip(families, self._mixture_seeds(modes), strict=True)
+        ):
+            low, high = family.bounds(self.MAX_SIGMA)
+
+            if initial is None:
+                start = family.start(
+                    self.total / modes,
+                    float(np.log10(seed)),
+                    float(np.log10(1.25)),  # assume monodisperse particles per mode
+                )
+            else:
+                start = initial[i].params
+
+                if not all(
+                    lo <= p <= hi for lo, p, hi in zip(low, start, high, strict=True)
+                ):
+                    raise ParticleAnalysisError(
+                        f"Initial mode {i} is outside the bounds of the fit."
+                    )
+
+            p0 += start
+            lower += low
+            upper += high
+            edges.append(edges[-1] + len(start))
+
+        def binned(_: FloatArray | None, *params: np.floating) -> FloatArray:
+            summed = np.zeros(u_lower.size)
+
+            for family, begin, end in zip(families, edges[:-1], edges[1:], strict=True):
+                summed += family.binned(u_lower, u_upper, params[begin:end])
+
+            return summed
 
         popt, _ = curve_fit(
             binned,
@@ -215,28 +241,27 @@ class SizeDistribution(BaseModel, Debuggable):
             values,
             p0=p0,
             bounds=(lower, upper),
+            loss=loss,
+            f_scale=outlier_scale * float(np.nanmax(self.delta)),
             maxfev=50_000,
         )
 
-        _fit = MixtureLognormalFit(
-            [
-                ModeLognormalFit(
-                    n=popt[3 * i], sigma=popt[3 * i + 1], mu=popt[3 * i + 2]
-                )
-                for i in range(modes)
-            ]
-        )
+        fitted = [
+            family.from_params(popt[begin:end])
+            for family, begin, end in zip(families, edges[:-1], edges[1:], strict=True)
+        ]
+        fit = fitted[0] if modes == 1 else MixtureFit(fitted)
 
-        return _fit, values - binned(None, *popt)
+        return fit, self._bic(values - binned(None, *popt), len(popt))
 
     @staticmethod
-    def _bic(residuals: FloatArray, modes: int) -> float:
-        """BIC for the least squares fit."""
+    def _bic(residuals: FloatArray, n_params: int) -> float:
+        """BIC for the least squares fit with ``n_params`` shape parameters."""
         n = residuals.size
         chi_squared = float(np.sum(residuals**2))
         log_likelihood = -n / 2 * (np.log(2 * np.pi * chi_squared / n) + 1)
 
-        return float((3 * modes + 1) * np.log(n) - 2 * log_likelihood)
+        return float((n_params + 1) * np.log(n) - 2 * log_likelihood)
 
     @cached_property
     def delta(self) -> FloatArray:
@@ -350,110 +375,106 @@ class SizeDistribution(BaseModel, Debuggable):
 
         return self.apply(zero_outside)
 
+    def _best_fit(
+        self,
+        families: Sequence[type[LogSpaceMode]],
+        modes: int,
+        loss: Literal["linear", "soft_l1", "huber", "cauchy", "arctan"],
+        outlier_scale: float,
+    ) -> tuple[DistributionFit, float] | None:
+        """Fits every ordered assignment of ``families`` to ``modes`` seed positions.
+
+        Args:
+            families: The mode classes to assign.
+            modes: Number of modes.
+            loss: The residual loss function used for fitting.
+            outlier_scale: Residual relative magnitude at which a bin is treated as outlier.
+
+        Returns:
+            The fit with the lowest BIC and its BIC, or None if no assignment converged.
+        """
+        best: tuple[DistributionFit, float] | None = None
+
+        for assignment in product(families, repeat=modes):
+            try:
+                candidate = self._fit_modes(assignment, loss, outlier_scale)
+            except RuntimeError:
+                continue
+
+            if best is None or candidate[1] < best[1]:
+                best = candidate
+
+        return best
+
     def fit(
         self,
         *,
-        fit_type: LogNormalFitType = "mode",
+        initial: Sequence[LogSpaceMode] | None = None,
         modes: int | None = 1,
+        families: Sequence[type[LogSpaceMode]] = (LogNormalMode,),
         loss: Literal["linear", "soft_l1", "huber", "cauchy", "arctan"] = "linear",
         outlier_scale: float = 0.05,
-    ) -> LogNormalFit:
-        """Fits the specified function to the SizeDistribution.
+    ) -> DistributionFit:
+        """Fits the specified modes to the SizeDistribution.
 
         The model is fitted against the contents of each bin.
         Bins holding ``NaN`` are treated as missing and are ignored.
 
         Args:
-            fit_type: ``"mode"`` for a single lognormal mode, ``"mixture"`` for multiple modes.
-            modes: Number of modes to fit or autodetect with BIC. Only used for ``"mixture"``.
-            loss: The residual loss function used for fitting ``fit_type="mode"``.
+            initial: The modes to start the fit from. Their number and classes define the fit,
+                ``modes`` and ``families`` are ignored.
+            modes: Number of modes to fit or ``None`` to autodetect it with BIC.
+            families: The mode classes to choose from. Every ordered assignment to the modes is tried
+                and the lowest BIC wins.
+            loss: The residual loss function used for fitting.
                 If ``"linear"`` becomes unstable, try ``"soft_l1"``.
             outlier_scale: Residual relative magnitude at which a bin is treated as outlier.
                 Ignored for ``loss="linear"``.
 
         Returns:
-            The fit.
+            The mode for one mode, otherwise the mixture.
+
+        Raises:
+            ParticleAnalysisError: If ``initial`` is empty or outside the bounds, or no fit converged.
         """
+        if initial is not None and len(initial) == 0:
+            raise ParticleAnalysisError("At least one initial mode is required.")
+
         if self.distribution_fit is not None:
             console.print("Overriding previous fit!")
             self.distribution_fit = None
 
-        if fit_type == "mode":
-            measured = np.isfinite(self.delta)
-            d_lower = self.axis.d_lower[measured]
-            d_upper = self.axis.d_upper[measured]
-
-            def binned(
-                _: FloatArray,
-                n: np.floating,
-                sigma: np.floating,
-                mu: np.floating,
-            ) -> FloatArray:
-                scale = np.exp(mu)
-
-                return np.asarray(
-                    n
-                    * (
-                        lognorm.cdf(d_upper, s=sigma, loc=0, scale=scale)
-                        - lognorm.cdf(d_lower, s=sigma, loc=0, scale=scale)
-                    ),
-                    dtype=float,
-                )
-
-            popt, _ = curve_fit(
-                binned,
-                self.axis.d_p[measured],
-                self.delta[measured],
-                p0=[
-                    self.total,
-                    max(
-                        np.log(self.geo_std_dev), 0.005
-                    ),  # completely empty SizeDistribution: geo_std_dev = 0.0
-                    np.log(self.mode),
-                ],
-                bounds=([0.0, 1e-6, -np.inf], [np.inf, np.inf, np.inf]),
-                loss=loss,
-                f_scale=outlier_scale * float(np.nanmax(self.delta)),
+        if initial is not None:
+            self.distribution_fit, _ = self._fit_modes(
+                [type(mode) for mode in initial], loss, outlier_scale, initial
             )
-            mode_fit = ModeLognormalFit(n=popt[0], sigma=popt[1], mu=popt[2])
-            self.distribution_fit = mode_fit
 
-            return mode_fit
+            return self.distribution_fit
 
-        if fit_type == "mixture":
-            if modes is not None:
-                mixture_fit, _ = self._fit_mixture(modes)
-                self.distribution_fit = mixture_fit
+        counts = [modes] if modes is not None else range(1, self.MAX_AUTO_FIT_MODES + 1)
+        fits: dict[int, tuple[DistributionFit, float]] = {}
 
-                return mixture_fit
+        for count in counts:
+            best = self._best_fit(families, count, loss, outlier_scale)
 
-            fits: dict[int, tuple[MixtureLognormalFit, float]] = {}
+            if best is not None:
+                fits[count] = best
 
-            for candidate in range(1, self.MAX_AUTO_FIT_MODES + 1):
-                try:
-                    mixture_fit, residuals = self._fit_mixture(candidate)
-                except RuntimeError:
-                    continue
+        if not fits:
+            raise ParticleAnalysisError("No fit converged.")
 
-                fits[candidate] = (mixture_fit, self._bic(residuals, candidate))
+        margin = self.BIC_MARGIN_COEFFICIENT * np.sqrt(
+            np.count_nonzero(np.isfinite(self.delta))
+        )
+        chosen = min(fits)
 
-            if not fits:
-                raise ParticleAnalysisError("No mixture fit converged.")
+        for count in sorted(fits):
+            if fits[count][1] < fits[chosen][1] - margin:
+                chosen = count
 
-            margin = self.BIC_MARGIN_COEFFICIENT * np.sqrt(
-                np.count_nonzero(np.isfinite(self.delta))
-            )
-            chosen = min(fits)
+        self.distribution_fit = fits[chosen][0]
 
-            for candidate in sorted(fits):
-                if fits[candidate][1] < fits[chosen][1] - margin:
-                    chosen = candidate
-
-            self.distribution_fit = fits[chosen][0]
-
-            return fits[chosen][0]
-
-        raise ParticleAnalysisError(f"Unknown fit type {fit_type!r}.")
+        return fits[chosen][0]
 
     def summary(self) -> dict[str, object]:
         """Summary of this distribution's key derived quantities.

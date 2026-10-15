@@ -14,8 +14,8 @@ from matplotlib.container import BarContainer
 from matplotlib.patches import StepPatch
 from matplotlib.ticker import Formatter
 
-from pypana.analysis.lognormal import MixtureLognormalFit, ModeLognormalFit
-from pypana.analysis.lognormal.fit import Fit
+from pypana.analysis.distribution import LogSpaceMode, MixtureFit
+from pypana.analysis.distribution.fit import Fit
 from pypana.config import settings
 from pypana.data.bin_axis import BinAxis
 from pypana.data.defs import DataType, DataTypeLike, FloatArray, Normalization
@@ -119,7 +119,7 @@ def plot_hist_matrix(  # pragma: no cover # noqa: PLR0912, PLR0915
         secondary (str | Callable[[FloatArray], FloatArray] | Fit): The additional function to plot.
             ``"cdf"`` plots the cumulative sum on a secondary axis. ``"fit_pdf"`` and ``"fit_cdf"`` plot the fit
             of the first measurement of each subplot; a mixture also shows its individual modes dashed.
-            A :class:`pypana.analysis.lognormal.fit.Fit` is plotted as outline in every subplot.
+            A :class:`pypana.analysis.distribution.fit.Fit` is plotted as outline in every subplot.
             A callable computes custom secondary data. Defaults to ``None``.
         save_as (str | None): The path where to save the figure. Defaults to ``None`` which does not save.
         legend (str | None): Whether to show the legend and where.
@@ -453,12 +453,12 @@ def _fit_values(
     local bin width centered at ``x`` would hold, which equals the bar height at each bin center.
     """
     if normalization is Normalization.DLOG_DP:
-        return np.asarray(np.log(10) * x * fit.pdf(x), dtype=float)
+        return np.asarray(fit.total * np.log(10) * x * fit.pdf(x), dtype=float)
 
     widths = np.interp(np.log10(x), np.log10(axis.d_p), axis.delta_log_d_p)
     half = 10 ** (widths / 2)
 
-    return np.asarray(fit.cdf(x * half) - fit.cdf(x / half), dtype=float)
+    return np.asarray(fit.total * (fit.cdf(x * half) - fit.cdf(x / half)), dtype=float)
 
 
 def _secondary_curves(  # pragma: no cover # noqa: PLR0913
@@ -526,13 +526,10 @@ def _secondary_curves(  # pragma: no cover # noqa: PLR0913
             )
 
         fit = distribution.distribution_fit
-        fit_total = float(
-            fit.cdf(np.inf)
-        )  # normalize to the fit, since it extends beyond the measured range
 
         def evaluate(f: Fit) -> FloatArray:
             if secondary == "fit_cdf":
-                return np.asarray(f.cdf(x) / fit_total, dtype=float)
+                return np.asarray(f.total / fit.total * f.cdf(x), dtype=float)
 
             y = _fit_values(f, x, axis, requested.normalization)
             return y / data_total if pmf else y
@@ -544,9 +541,9 @@ def _secondary_curves(  # pragma: no cover # noqa: PLR0913
         )
 
         match fit:
-            case ModeLognormalFit():
+            case LogSpaceMode():
                 return [summed], on_twin, _ylabel
-            case MixtureLognormalFit():
+            case MixtureFit():
                 parts = [
                     _Curve(
                         x,
