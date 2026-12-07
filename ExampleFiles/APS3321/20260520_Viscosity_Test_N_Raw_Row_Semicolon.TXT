@@ -1,0 +1,8 @@
+Sample File;C:\Users\Ramangroup\Desktop\Aneetta\20260520_Viscosity_Test.A21
+Sample Time;20
+Density;1
+Stokes Correction;off
+Lower Channel Bound;0.486968
+Upper Channel Bound;20.5353
+Sample #;Date;Start Time;Aerodynamic Diameter;<0.523;0.542;0.583;0.626;0.673;0.723;0.777;0.835;0.898;0.965;1.037;1.114;1.197;1.286;1.382;1.486;1.596;1.715;1.843;1.981;2.129;2.288;2.458;2.642;2.839;3.051;3.278;3.523;3.786;4.068;4.371;4.698;5.048;5.425;5.829;6.264;6.732;7.234;7.774;8.354;8.977;9.647;10.37;11.14;11.97;12.86;13.82;14.86;15.96;17.15;18.43;19.81;Event 1;Event 3;Event 4;Dead Time;Inlet Pressure;Total Flow;Sheath Flow;Analog Input Voltage 0;Analog Input Voltage 1;Digital Input Level 0;Digital Input Level 1;Digital Input Level 2;Laser Power;Laser Current;Sheath Pump Voltage;Total Pump Voltage;Box Temperature;Avalanch Photo Diode Temperature;Avalanch Photo Diode Voltage;Status Flags;Median(µm);Mean(µm);Geo. Mean(µm);Mode(µm);Geo. Std. Dev.;Total Conc.
+9;05/20/26;14:31:41;Raw Counts;439267;1771;2061;2379;2958;3497;4335;4922;5889;6822;8256;9869;11816;14423;17286;21244;25848;31149;38298;45578;54642;64770;76853;90119;105135;117961;127199;126201;116646;101841;83918;64480;48894;35266;25018;17664;12425;8723;6203;4493;3241;2491;1764;1207;922;695;519;426;296;204;127;78;410213;383620;38;12177;951.2;4.98;3.99;0;0;0;0;0;75;57.2;2.768;3.016;30.5;27;215;0000 0000 0000 1000;3.18572;3.3264;3.0289;3.27812;1.56496;5994.15(#/cm³)
