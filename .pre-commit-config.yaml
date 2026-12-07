@@ -41,7 +41,7 @@ repos:
 
       - id: docs
         name: sphinx docs build
-        entry: uv run sphinx-build -E -W --keep-going -q -b html docs/source docs/build/html
+        entry: env LC_ALL=C.UTF-8 uv run sphinx-build -E -W --keep-going -q -b html docs/source docs/build/html
         language: system
         pass_filenames: false
         files: ^(src/|docs/|README\.md)
