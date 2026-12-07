@@ -29,7 +29,6 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 dependencies = [
-    "matplotlib>=3.8",
     "numpy>=2.2",
     "openpyxl>=3.1",
     "pandas>=3.0.0",
@@ -41,7 +40,8 @@ dependencies = [
     "scipy>=1.16.0",
     "statsmodels>=0.14",
     "tqdm>=4.66",
-    "cycler>=0.12",
+    "kaleido>=1.5.0",
+    "annotated-types>=0.7.0",
 ]
 
 [tool.hatch.version]
@@ -93,6 +93,7 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "!src/**.py" = ["D"]
+"docs/source/tutorials/code/**.py" = ["F821", "B018"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -116,9 +117,15 @@ module = [
     "unidip.*",
     "dill.*",
     "statsmodels.*",
-    "scipy.*"
+    "scipy.*",
+    "plotly.*"
 ]
 ignore_missing_imports = true
+
+[tool.pyright]
+extraPaths = ["tests"]
+venvPath = "."
+venv = ".venv"
 
 [tool.coverage.run]
 source = ["src/pypana"]
@@ -139,13 +146,16 @@ show_contexts = true
 dev = [
     "hypothesis>=6.152.1",
     "jupyterlab>=4.5.6",
+    "mypy>=2.4",
     "pre-commit>=4.5.1",
     "py2puml>=0.11.0",
     "pylint>=4.0.6",
+    "pyright>=1.1.414",
     "pytest>=9.0.2",
     "pytest-cov>=7.1.0",
     "scipy-stubs>=1.16.0",
         "pandas-stubs>=3.0.0",
+    "types-tqdm>=4.70",
 ]
 docs = [
     "autodoc-pydantic>=2.2.0",
@@ -163,6 +173,5 @@ docs = [
 jupyter = [
     "ipykernel",
     "ipywidgets",
-    "ipympl",
     "nbformat"
 ]

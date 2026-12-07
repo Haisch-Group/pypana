@@ -1,4 +1,6 @@
 exclude: '^_v1'
+default_install_hook_types: [ pre-commit, pre-push ]
+default_stages: [ pre-commit, pre-push ]
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -11,22 +13,36 @@ repos:
       - id: ruff-format
         types_or: [ python, pyi ]
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.19.1
-    hooks:
-      - id: mypy
-        additional_dependencies: [
-          "pandas-stubs",
-          "numpy",
-          "pytest"
-        ]
-
   - repo: local
     hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy src tests
+        language: system
+        pass_filenames: false
+        types: [ python ]
+
+      - id: pyright
+        name: pyright
+        entry: uv run pyright src tests
+        language: system
+        pass_filenames: false
+        types: [ python ]
+        stages: [ pre-push ]
+
       - id: pytest-coverage
         name: pytest-coverage
-        entry: uv run pytest tests --cov=src/pypana
+        entry: uv run pytest tests --cov=src/pypana --cov-report=term-missing:skip-covered
         language: system
         pass_filenames: false
         types: [ python ]
         verbose: true
+        stages: [ pre-push ]
+
+      - id: docs
+        name: sphinx docs build
+        entry: uv run sphinx-build -E -W --keep-going -q -b html docs/source docs/build/html
+        language: system
+        pass_filenames: false
+        files: ^(src/|docs/|README\.md)
+        stages: [ pre-push ]
