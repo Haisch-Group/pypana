@@ -54,7 +54,7 @@ The :class:`~pypana.data.instrument_data.InstrumentData` is a wrapper around the
 ``measurements`` dictionary. A single scan is reached by its key, the count is obtained with
 ``len``, and the dictionary itself can be iterated directly.
 
-However, there is no guarantee for a certain ``scan_nr`` to exist. Some instruments where the number is explicitly given, the ``0`` scan may be missing. To get a continuous list of scans, see the :ref:`Selecting and reordering` section.
+However, there is no guarantee for a certain ``scan_nr`` to exist. Some instruments where the number is explicitly given, the ``0`` scan may be missing. To get a continuous list of scans, see the :ref:`selecting-and-reordering` section.
 
 .. code-block:: python
 
@@ -74,6 +74,8 @@ returns a pandas DataFrame with one row per measurement, while
 
     data.summary()              # DataFrame, one row per measurement
     data.info(verbose=True)     # printed report of the underlying structure
+
+.. _selecting-and-reordering:
 
 Selecting and reordering
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -326,8 +328,9 @@ container, the per scan :class:`~pypana.data.measurement.Measurement`, the
 :class:`~pypana.data.time_series.TimeSeries` for time sampled scans. The distinction
 between an in place change and a copy should be kept in mind whenever the data is sliced or filtered. By default, pypana opts for coupling of that transforms :class:`~pypana.data.measurement.Measurement` objects in place, but other options remain available through method arguments.
 
-Once a dataset has been prepared, e.g. the :doc:`/tutorials/histogram` and
-:doc:`/tutorials/collection_efficiency` tutorials turn it into plots.
+Once a dataset has been prepared, the :doc:`/tutorials/histogram`, :doc:`/tutorials/heatmap`,
+:doc:`/tutorials/time_series` and :doc:`/tutorials/collection_efficiency` tutorials turn it into plots;
+:doc:`/tutorials/plotting` explains how these plots are built.
 
 For quick reference, the core container methods are listed below.
 
