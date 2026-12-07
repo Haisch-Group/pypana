@@ -24,27 +24,25 @@ uv add pypana
 Read a file (the instrument format is detected automatically among all supported instruments), and overlay several measurements in a single number-distribution histogram:
 
 ```python
-from pypana.config import settings
-from pypana.plots.histograms.hist_matrix import STANDARD_HIST_SINGLE_KWARGS
-from pypana.plots.themes.ibm import IBMTheme
+from pypana.plots.base.colors import ColorCycle
+from pypana.plots.base.settings import Axis, Title
+from pypana.plots.histograms.elements import Histogram
 from pypana.readers import SmartReader
-
-# set one of the ready-to-use themes as default
-settings.THEME = IBMTheme
-settings.THEME.set_mode("light")
 
 # load the data from the instrument's output file
 data = SmartReader("../ExampleFiles/20250822_PALAS_WELAS.txt").read()
 
-# overlay scans 2-5 in one histogram of the number distribution (dN)
-data.histogram(
-    (2, 3, 4, 5),
-    "dN",
-    title="Histogram of four measurements",
-    **STANDARD_HIST_SINGLE_KWARGS,
-)
+# overlay scans 2-5 in one histogram of the number distribution (dN), and add elements with +
+(
+    data.histogram((2, 3, 4, 5), "dN")
+    + Histogram(colors=ColorCycle.IBM)
+    + Title("Histogram of four measurements")
+    + Axis("x", lim=(1.5e-7, 3e-6))
+).show()
 ```
 ![Four measurements overlaid in a single histogram](https://raw.githubusercontent.com/Haisch-Group/pypana/main/docs/source/_static/readme/histogram.svg)
+
+Plots are interactive plotly figures: hover for values, zoom, and hide measurements in the legend.
 
 ## Documentation
 
@@ -52,7 +50,10 @@ Tutorials and API references are available at [readthedocs](https://pypana.readt
 
 To get started with pypana, we suggest starting with these tutorials:
 - [Data Manipulation](https://pypana.readthedocs.io/en/stable/tutorials/data_manipulation.html)
+- [Plotting Language](https://pypana.readthedocs.io/en/stable/tutorials/plotting.html)
 - [Data Overview - Histogram](https://pypana.readthedocs.io/en/stable/tutorials/histogram.html)
+- [Data Overview - Heatmap](https://pypana.readthedocs.io/en/stable/tutorials/heatmap.html)
+- [Data Overview - Time Series](https://pypana.readthedocs.io/en/stable/tutorials/time_series.html)
 - [Collection Efficiency](https://pypana.readthedocs.io/en/stable/tutorials/collection_efficiency.html)
 
 Example measurement files for some supported instrument are in `ExampleFiles/`
