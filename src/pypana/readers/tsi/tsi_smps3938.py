@@ -7,6 +7,7 @@ References:
 """
 
 import re
+from collections.abc import Hashable
 from datetime import datetime
 from pathlib import Path
 
@@ -260,7 +261,7 @@ class TSISMPS3938InstrumentReader(BaseInstrumentReader):
                 path=self._path,
             ) from e
 
-    def _read_flags(self, metadata: dict[str, str]) -> dict[str, bool]:
+    def _read_flags(self, metadata: dict[str, str]) -> dict[Hashable, bool]:
         """Reads the correction flags from the metadata.
 
         Args:
@@ -272,7 +273,7 @@ class TSISMPS3938InstrumentReader(BaseInstrumentReader):
         Raises:
             ReadError: If a flag is missing or neither TRUE nor FALSE.
         """
-        flags: dict[str, bool] = {}
+        flags: dict[Hashable, bool] = {}
 
         for label, name in self._FLAGS.items():
             value = metadata.get(label)

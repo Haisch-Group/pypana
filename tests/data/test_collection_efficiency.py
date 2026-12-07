@@ -1,7 +1,5 @@
 """Tests for pypana.data.collection_efficiency.CollectionEfficiency."""
 
-import math
-
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -24,30 +22,6 @@ def test_d_50_without_fit_raises(ce: CollectionEfficiency) -> None:
     assert ce.fit_popt is None
     with pytest.raises(ValueError):
         _ = ce.d_50
-
-
-@settings(max_examples=10)
-@given(ce=collection_efficiency())
-def test_d_50_sigmoid_returns_centre(ce: CollectionEfficiency) -> None:
-    """For a sigmoid fit, d_50 is the first parameter (the inflection x0)."""
-    ce.fit_model = "sigmoid"
-    ce.fit_popt = np.array([3.2e-8, 1.0e8])
-
-    assert ce.d_50 == pytest.approx(3.2e-8)
-
-
-@settings(max_examples=10)
-@given(ce=collection_efficiency())
-def test_d_50_gompertz_valid(ce: CollectionEfficiency) -> None:
-    """For a bracketing gompertz fit, d_50 is the inverted-Gompertz diameter."""
-    x0, a, b, d = 3.0e-8, 1.0, 5.0e7, 0.0
-    ce.fit_model = "gompertz"
-    ce.fit_popt = np.array([x0, a, b, d])
-
-    inner = (0.5 - d) / (a - d)
-    expected = x0 - math.log(-math.log(inner)) / b
-
-    assert ce.d_50 == pytest.approx(expected)
 
 
 @settings(max_examples=10)

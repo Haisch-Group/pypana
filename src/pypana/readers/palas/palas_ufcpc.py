@@ -14,7 +14,9 @@ References:
   https://www.palas.de/en/product/ufcpc50
 """
 
+from collections.abc import Hashable
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -147,7 +149,7 @@ class PALASUFCPCInstrumentReader(BaseInstrumentReader):
                     values=rows[self._CONCENTRATION_COLUMN].to_numpy(dtype=float),
                 )
 
-                other: dict[str, object] = {"comment": rows["Comment"].iloc[0]}
+                other: dict[Hashable, Any] = {"comment": rows["Comment"].iloc[0]}
                 for key, column_index in self._AUX_COLUMNS.items():
                     other[key] = rows.iloc[:, column_index].to_numpy(dtype=float)
 

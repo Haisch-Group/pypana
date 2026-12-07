@@ -12,7 +12,6 @@ from typing import Annotated, Any, ClassVar, Literal, Self, overload
 
 import numpy as np
 import pandas as pd
-from matplotlib.ticker import Formatter
 from pydantic import BaseModel, Field
 from rich import inspect
 from scipy.optimize import curve_fit
@@ -23,19 +22,19 @@ from pypana.analysis.distribution import (
     LogNormalMode,
     LogSpaceMode,
 )
-from pypana.analysis.distribution.fit import Fit
 from pypana.console import console
 from pypana.data.collection_efficiency import CollectionEfficiency
 from pypana.data.defs import DataType, DataTypeLike, FloatArray, Quantity
 from pypana.data.defs.data_type_str import DataTypeStr
 from pypana.data.exceptions.invalid_index_error import InvalidIndexError
 from pypana.data.measurement import Measurement
-from pypana.data.utils import get_xlims, is_full_rectangular_matrix
 from pypana.exceptions.incompatible_argument_error import IncompatibleArgumentError
 from pypana.pana_error import ParticleAnalysisError
-from pypana.plots.histograms.hist_matrix import plot_hist_matrix
-from pypana.plots.scatter.collection_efficiency import plot_collection_efficiency
-from pypana.plots.themes import BaseTheme
+from pypana.plots.base.param import Selection
+from pypana.plots.base.types import Transform, ValueFunction
+from pypana.plots.heatmap.plot import HeatmapPlot
+from pypana.plots.histograms.matrix import HistogramMatrix
+from pypana.plots.timeseries.plot import TimeSeriesPlot
 from pypana.utils.debug import Debuggable
 
 
@@ -81,7 +80,7 @@ class InstrumentData(BaseModel, Debuggable):
     def __getitem__(self, index: slice) -> Self: ...
 
     @overload
-    def __getitem__(self, index: Quantity) -> Self: ...
+    def __getitem__(self, index: Quantity) -> Self: ...  # type: ignore[overload-overlap]  # a Quantity never equals a DataTypeStr
 
     @overload
     def __getitem__(self, index: DataType | DataTypeStr) -> FloatArray: ...
@@ -278,7 +277,7 @@ class InstrumentData(BaseModel, Debuggable):
             verbose (bool, optional): Whether to output textual hints. Defaults to True.
 
         Raises:
-            InvalidIndexError: If the indices provided are invalid.
+            ~pypana.exceptions.InvalidIndexError: If the indices provided are invalid.
 
         Note:
             inplace=False will not deepcopy the measurement data itself. Its modifications will be reflected in the
@@ -491,243 +490,57 @@ class InstrumentData(BaseModel, Debuggable):
 
     def histogram(
         self,
-        m: int | tuple[int, ...] | list[list[int | tuple[int, ...]]],
+        m: Selection,
         data_type: DataTypeLike,
-        *,
-        theme: BaseTheme | None = None,
-        hist_type: Literal["bar", "stairs", "both"] = "bar",
-        secondary: Literal["cdf", "fit_cdf", "fit_pdf", "outline"]
-        | Callable[[FloatArray], FloatArray]
-        | None = None,
-        save_as: str | None = None,
-        legend: Literal[
-            "best",
-            "upper right",
-            "upper left",
-            "lower left",
-            "lower right",
-            "right",
-            "center left",
-            "center right",
-            "lower center",
-            "upper center",
-            "center",
-            "row",
-            "column",
-        ]
-        | None = "best",
-        transforms: Callable[[FloatArray], FloatArray] = lambda x: x,
-        pmf: bool = False,
-        spines_invisible: list[Literal["left", "right", "top", "bottom"]] | None = None,
-        title: str | None = "",
-        xlabel: str | None = None,
-        xlim: tuple[float, float] | None = None,
-        xmajor_formatter: Formatter | str | None = None,
-        xmajor_locations: tuple[float, ...] | None = None,
-        xspace_sides: float = 0.0,
-        ylabel: str | None = None,
-        ylim: tuple[float, float] | None = None,
-        ymajor_formatter: Formatter | str | None = None,
-        yscale: Literal["linear", "log"] = "linear",
-        **kwargs,
-    ) -> None:
-        """Plots the histogram of the specified measurement.
-
-        Note:
-            Not all possible matplotlib kwargs are specified in the Keyword Args section.
-            Additional kwargs can be passed to matplotlib with their respective name prepended
-            by the following prefixes that indicates the target:
-
-            - ``bar_`` for the main histogram,
-            - ``grid_`` for the background grid (only visible, if grid_visible=True in theme),
-            - ``legend_`` for the legend,
-            - ``secondary_`` for the secondary line plot,
-            - ``stairs_`` for the stairs plot,
-            - ``save_`` for the matplotlib fig.savefig().
-
-            For matplotlib kwargs, please consult the matplotlib documentation: https://matplotlib.org/stable/ .
+        transform: Transform | None = None,
+    ) -> HistogramMatrix:
+        """The histograms of the selected measurements, to show, save or extend with +.
 
         Args:
-            m (int | list[list[int]]): The measurement(s) to plot the histogram for. For a grid, the
-                measurements are given row-major like numpy. Has to be a full rectangular matrix.
-            data_type (DataTypeLike): The data type to plot, e.g. ``dN/dlogdp`` or ``dN``.
-            theme (BaseTheme): The theme for the plot. Defaults to ``settings.THEME``.
-            hist_type (str): What histogram type to display. "bar" plots a standard bar histogram,
-                "stairs" plots the outlines of the histogram, and "both" plots both together.
-                Defaults to ``"bar"``.
-            secondary (str | Callable[[FloatArray], FloatArray]): The additional function to plot.
-                ``"cdf"`` plots the cumulative sum on a secondary axis. ``"fit_pdf"`` and ``"fit_cdf"`` plot the fit
-                of the first measurement of each subplot; a mixture also shows its individual modes dashed.
-                ``"outline"`` plots the fit from ``fit(outline=True)`` in every subplot. A callable computes
-                custom secondary data. Defaults to ``None``.
-            save_as (str | None): The path where to save the figure. Defaults to ``None`` which does not save.
-            legend (bool): Whether to show the legend. Defaults to ``True``.
-            pmf (bool): Whether to plot the measurement as probability mass function. Defaults to ``False``.
-            transforms (Callable[[FloatArray], FloatArray]): A transform to apply to the plotted data of m.
-                Defaults to the identity function.
-            spines_invisible (list): The spines not to show. Defaults to ``None``, in which case all are plotted.
-            title (str | None): The title of the plot. Defaults to ``None`` and uses an adaptive title.
-            xlabel (str | None): The x-axis label of the plot. Defaults to ``None`` and uses an adaptive title.
-            xlim (tuple): The x-axis lower and upper bound. Can be used to manually set blank space on the sides
-                or specify x-axis ranges. Defaults to ``None`` which is equivalent to `xpace_sides=0`.
-            xmajor_formatter (Formatter | str): The matplotlib ticker.Formatter for the x-axis.
-            xmajor_locations (tuple): The float values between 1.0 and 10.0 where major ticks are plotted.
-            xspace_sides (float): The total percentage of the plot that should be empty space on both sides.
-                Each side gets half the specified space. If not the default, it is mutually exclusive with xlim.
-                Defaults to ``0.0`` which plots exactly the range from the lowest to the highest bin boundary.
-            ylabel (str | None): The y-axis label of the plot. Defaults to ``None`` and uses an adaptive title.
-            ylim (tuple): The y-axis lower and upper bound. Can be used to give specific y-ranges on the axis.
-            ymajor_formatter (Formatter | str): The matplotlib ticker.Formatter for the y-axis.
-            yscale (str): The type of scaling the y-axis uses. Defaults to ``"linear"``.
-            kwargs: The additional kwargs for matplotlib. See the Keyword Args section for more information.
+            m: The measurement keys of each panel, row major; a ParamSlider adds a slider.
+            data_type: The data type, e.g. "dN/dlogdp".
+            transform: "relative" divides by the total concentration; a callable transforms the values.
 
-        Keyword Args:
-            bar_edgecolor (str): The edgecolor of the bar. Can only be specified when hist_type="bar" or "both".
-                Can be either a hex code, e.g. "#000000" or from the color cycle, e.g. "C0".
-                Defaults to the matplotlib default.
-            bar_facecolor (str): The facecolor of the bar. Can only be specified when hist_type="bar" or "both".
-                Can be either a hex code, e.g. "#000000"" or from the color cycle, e.g. "C0".
-                Defaults to the matplotlib default.
-            bar_hatch (str): The bar hatches. Can only be specified when hist_type="bar" or "both". If not specified,
-                the bars are filled with the facecolor.
-            bar_label (str | Callable[[Measurement], str] | None): The legend label for the bar.
-                Defaults to an adaptive label. Also supports a lambda function that takes a measurement object as input.
-            bar_linewidth (str): the edge linewidth of the bars. Can only be specified when hist_type="bar" or "both".
-                Defaults to the matplotlib default.
-
-            grid_color (str): The color of the grid lines. Can be either a hex code, e.g. "#000000"
-                or from the color cycle, e.g. "C0". Defaults to the matplotlib default.
-            grid_linewidth (float): The linewidth of the grid lines. Defaults to the matplotlib default.
-            grid_which (str): What type of grid to show. Either "major", "minor", or "both".
-
-            legend_labelcolor (str): The color of the legend labels. Can be either a hex code, e.g. "#000000"
-                or from the color cycle, e.g. "C0". Can only be specified when legend=True.
-                Defaults to the matplotlib default.
-            legend_loc (str): The location of the matplotlib legend. Can only be specified when legend=True.
-                Defaults to the matplotlib default.
-            legend_ncol (int): The number of columns in the legend. Has different defaults.
-
-            secondary_color (str): The color of the line plot that shows the secondary function.
-                Can be either a hex code, e.g. "#000000" or from the color cycle, e.g. "C0". Can only be specified
-                when secondary is not None.
-            secondary_fmt (str): The format of the line plot that shows the secondary function. Can only be specified
-                when secondary is not None.
-            secondary_label (str | Callable[[Measurement], str] | None):
-                The label of the secondary function for the legend. Can only be specified when secondary is not None.
-                Defaults to an adaptive label. Also supports a lambda function that takes a measurement object as input.
-            secondary_linestyle (str): The linestyle of the line plot that shows the secondary function.
-                Can only be specified when secondary is not None. Defaults to the matplotlib default.
-            secondary_linewidth (float): The linewidth of the line of the secondary function. Can only be specified
-                when secondary is not None. Defaults to the matplotlib default.
-            secondary_yformatter (Formatter | str): The matplotlib ticker.Formatter for the secondary y-axis.
-            secondary_ylabel (str): The ylabel to show for the axis. Can only be specified when secondary is not None.
-                Defaults to an empty string.
-
-            stairs_color: The color of the stairs plot. Can be either a hex code, e.g. "#000000"
-                or from the color cycle, e.g. "C0". Can only be specified when hist_type="stairs" or "both".
-                Defaults to the matplotlib default.
-            stairs_label (str | Callable[[Measurement], str] | None): The legend label for the stairs.
-                Defaults to an adaptive label. Also supports a lambda function that takes a measurement object as input.
-            stairs_linestyle (str): The linestyle of the stairs plot. Can only be specified when
-                hist_type="stairs" or "both". Defaults to the matplotlib default.
-            stairs_linewidth (str): The linewidth of the stairs plot. Can only be specified when
-                hist_type="stairs" or "both". Defaults to the matplotlib default.
-
-        Raises:
-            NotImplementedError: If the functionality is currently not supported and is only a placeholder.
-            ParticleAnalysisError: If an internal error occurs during plotting.
+        Returns:
+            The plot.
         """
-        _measurements: list[list[tuple[int, ...]]] = []
-        _lowest_bound: float
-        _highest_bound: float
+        return HistogramMatrix(self.measurements, m, data_type, transform)
 
-        if isinstance(m, int):
-            _measurements = [[(m,)]]
+    def heatmap(
+        self,
+        m: tuple[int, ...] | range,
+        data_type: DataTypeLike,
+        transform: Transform | None = None,
+    ) -> HeatmapPlot:
+        """The values of the selected measurements over time and diameter, to show, save or extend with +.
 
-        elif isinstance(m, tuple):
-            _measurements = [[m]]
+        Args:
+            m: The measurement keys.
+            data_type: The data type, e.g. "dN/dlogdp".
+            transform: "relative" divides by the total concentration; a callable transforms the values.
 
-        elif isinstance(m, list):
-            _measurements = [
-                [(_m,) if isinstance(_m, int) else _m for _m in inner] for inner in m
-            ]
+        Returns:
+            The plot.
+        """
+        return HeatmapPlot(self.measurements, m, data_type, transform)
 
-        if not is_full_rectangular_matrix(_measurements):
-            raise InvalidIndexError(
-                message="The measurement matrix is not full!",
-            )
+    def time_series(
+        self,
+        m: tuple[int, ...] | range,
+        quantity: Quantity,
+        transform: ValueFunction | None = None,
+    ) -> TimeSeriesPlot:
+        """The series of the selected measurements over time, to show, save or extend with +.
 
-        _xlim: tuple[float, float] = (-np.inf, np.inf)
-        if xspace_sides != 0.0:
-            if xlim is not None:
-                raise IncompatibleArgumentError(
-                    message="Argument 'xspace_sides' is incompatible.",
-                    incompatible_with=[("xlim", xlim)],
-                )
+        Args:
+            m: The measurement keys.
+            quantity: The quantity of the series, e.g. Quantity.NUMBER.
+            transform: A function of the values.
 
-            _xlim = get_xlims(
-                [
-                    _m
-                    for _m in self.measurements.values()
-                    if _m.scan_nr in sum(_measurements, [])
-                ],
-                xspace_sides,
-            )
-
-        if xlim is not None:
-            if xlim[0] >= xlim[1]:
-                raise ValueError
-
-            _xlim = xlim
-
-        _secondary: (
-            Literal["cdf", "fit_cdf", "fit_pdf"]
-            | Callable[[FloatArray], FloatArray]
-            | Fit
-            | None
-        )
-
-        if secondary == "outline":
-            if self.outline_fit is None:
-                raise ParticleAnalysisError(
-                    "No outline fitted. Call fit(outline=True) first."
-                )
-
-            outline_quantity, _secondary = self.outline_fit
-
-            if DataType.parse(data_type).quantity is not outline_quantity:
-                raise IncompatibleArgumentError(
-                    message=f"The outline was fitted on {outline_quantity.full_name}.",
-                    incompatible_with=[("data_type", data_type)],
-                )
-        else:
-            _secondary = secondary
-
-        plot_hist_matrix(
-            [
-                [tuple(self.measurements[_m] for _m in tup) for tup in inner]
-                for inner in _measurements
-            ],
-            data_type,
-            theme=theme,
-            hist_type=hist_type,
-            secondary=_secondary,
-            save_as=save_as,
-            legend=legend,
-            transforms=transforms,
-            pmf=pmf,
-            spines_invisible=spines_invisible,
-            title=title,
-            xlabel=xlabel,
-            xlim=_xlim,
-            xmajor_formatter=xmajor_formatter,
-            xmajor_locations=xmajor_locations,
-            ylabel=ylabel,
-            ylim=ylim,
-            ymajor_formatter=ymajor_formatter,
-            yscale=yscale,
-            **kwargs,
-        )
+        Returns:
+            The plot.
+        """
+        return TimeSeriesPlot(self.measurements, m, quantity, transform)
 
     def collection_efficiency(
         self,
@@ -735,48 +548,8 @@ class InstrumentData(BaseModel, Debuggable):
         *,
         dp_type: Quantity = Quantity.NUMBER,
         diameter: Literal["median", "geometric_mean"] = "geometric_mean",
-        fit: Literal["sigmoid", "gompertz"] | None = "sigmoid",
-        theme: type[BaseTheme] | None = None,
-        save_as: str | None = None,
-        legend: Literal[
-            "best",
-            "upper right",
-            "upper left",
-            "lower left",
-            "lower right",
-            "right",
-            "center left",
-            "center right",
-            "lower center",
-            "upper center",
-            "center",
-        ]
-        | None = "best",
-        spines_invisible: list[Literal["left", "right", "top", "bottom"]] | None = None,
-        title: str | None = None,
-        xlabel: str | None = None,
-        xlim: tuple[float, float] | None = None,
-        xmajor_formatter: Formatter | str | None = None,
-        xscale: Literal["linear", "log"] = "log",
-        ylabel: str | None = None,
-        ylim: tuple[float, float] | None = None,
-        ymajor_formatter: Formatter | str | None = None,
-        yscale: Literal["linear", "log"] = "linear",
-        **kwargs,
     ) -> CollectionEfficiency:
-        """Computes and plots the collection efficiency from consecutive (upstream, downstream) pairs.
-
-        Note:
-            Not all possible matplotlib kwargs are specified in the Keyword Args section.
-            Additional kwargs can be passed to matplotlib with their respective name prepended
-            by the following prefixes that indicates the target:
-
-            - ``scatter_`` for the data points,
-            - ``fit_`` for the fitted curve,
-            - ``grid_`` for the background grid (only visible, if grid_visible=True in theme),
-            - ``legend_`` for the legend.
-
-            For matplotlib kwargs, please consult the matplotlib documentation: https://matplotlib.org/stable/ .
+        """Computes the collection efficiency from consecutive (upstream, downstream) pairs.
 
         Args:
             m (tuple[int, int] | range | slice | None): The measurement pairs. Defaults to
@@ -788,59 +561,14 @@ class InstrumentData(BaseModel, Debuggable):
                 yield an even, ≥ 2 count. Use ``permute()`` beforehand to arrange them.
             dp_type (Quantity): The quantity to analyze. Defaults to Quantity.NUMBER.
             diameter (str): Which diameter to use. Defaults to ``geometric_mean``.
-            fit (str | None): The fit to overlay on the scatter. ``"sigmoid"`` extracts the
-                cut diameter ``d_50``. ``"gompertz"`` allows non-0/100% asymptotes. ``None``
-                plots only the data points. Defaults to ``"sigmoid"``.
-            theme (BaseTheme): The theme for the plot. Defaults to ``settings.THEME``.
-            save_as (str | None): The path where to save the figure. Defaults to ``None`` which
-                does not save.
-            legend (str | None): The location of the legend, or ``None`` to hide it. Defaults to
-                ``"best"``.
-            spines_invisible (list): The spines not to show. Defaults to ``None``, in which case
-                all are plotted.
-            title (str | None): The title of the plot. Defaults to ``None`` and uses an adaptive
-                title.
-            xlabel (str | None): The x-axis label. Defaults to ``None`` and uses an adaptive label.
-            xlim (tuple): The x-axis lower and upper bound. Defaults to ``None`` which uses the data range.
-            xmajor_formatter (Formatter | str): The matplotlib ticker.Formatter for the x-axis.
-            xscale (str): The scaling of the x-axis. Defaults to ``"log"``.
-            ylabel (str | None): The y-axis label. Defaults to ``None`` and uses an adaptive label.
-            ylim (tuple): The y-axis lower and upper bound. Defaults to ``None``.
-            ymajor_formatter (Formatter | str): The matplotlib ticker.Formatter for the y-axis.
-            yscale (str): The scaling of the y-axis. Defaults to ``"linear"``.
-            kwargs: The additional kwargs for matplotlib. See the Keyword Args section.
-
-        Keyword Args:
-            scatter_color (str): The color of the scatter points. Can be either a hex code,
-                e.g. "#000000", or from the color cycle, e.g. "C0". Defaults to the matplotlib default.
-            scatter_marker (str): The matplotlib marker style for the scatter points. Defaults to ``"o"``.
-            scatter_s (float): The marker size of the scatter points. Defaults to the matplotlib default.
-            scatter_label (str | Callable[[CollectionEfficiency], str] | None): The legend label for
-                the data points. Defaults to an adaptive label. Also supports a lambda function that
-                takes the CollectionEfficiency object as input.
-
-            fit_color (str): The color of the fit line. Defaults to the matplotlib default.
-            fit_linestyle (str): The linestyle of the fit line. Defaults to ``"-"``.
-            fit_linewidth (float): The linewidth of the fit line. Defaults to the matplotlib default.
-            fit_label (str | Callable[[CollectionEfficiency], str] | None): The legend label for the fit.
-                Defaults to an adaptive label (model name and ``d_50`` if available). Also supports a
-                lambda function that takes the CollectionEfficiency object as input.
-            fit_n_points (int): Number of points to evaluate the fit on. Defaults to ``1000``.
-
-            grid_color (str): The color of the grid lines. Defaults to the matplotlib default.
-            grid_linewidth (float): The linewidth of the grid lines. Defaults to the matplotlib default.
-            grid_which (str): What type of grid to show. Either ``"major"``, ``"minor"``, or ``"both"``.
-
-            legend_labelcolor (str): The color of the legend labels. Defaults to the matplotlib default.
-            legend_loc (str): The location of the matplotlib legend. Defaults to the matplotlib default.
 
         Returns:
-            The ``CollectionEfficiency`` result.
+            The ``CollectionEfficiency`` result, to fit with ``fit_collection_efficiency``
+            and to show with ``CollectionEfficiencyPlot``.
 
         Raises:
-            InvalidIndexError: If any scan number is not present.
+            ~pypana.exceptions.InvalidIndexError: If any scan number is not present.
             ValueError: If the input shape is invalid or an upstream total concentration is 0.
-            ParticleAnalysisError: If an internal error occurs during plotting.
         """
         keys = list(self.measurements.keys())
 
@@ -905,30 +633,10 @@ class InstrumentData(BaseModel, Debuggable):
             else self.measurements[s].distributions[dp_type].geo_mean
             for s in ups
         ]
-        ce = CollectionEfficiency(
+        return CollectionEfficiency(
             d_p=np.array(raw_measurements, dtype=float),
             eta=1.0 - n_downs / n_ups,
             upstream_scan_nrs=ups,
             downstream_scan_nrs=downs,
+            diameter_type=self.measurements[ups[0]].diameter_type,
         )
-
-        plot_collection_efficiency(
-            ce,
-            fit=fit,
-            theme=theme,
-            save_as=save_as,
-            legend=legend,
-            spines_invisible=spines_invisible,
-            title=title,
-            xlabel=xlabel,
-            xlim=xlim,
-            xmajor_formatter=xmajor_formatter,
-            xscale=xscale,
-            ylabel=ylabel,
-            ylim=ylim,
-            ymajor_formatter=ymajor_formatter,
-            yscale=yscale,
-            **kwargs,
-        )
-
-        return ce

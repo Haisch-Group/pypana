@@ -27,7 +27,10 @@ def _synthetic(modes: list[LogSpaceMode]) -> SizeDistribution:
         .axis
     )
     u_lower, u_upper = np.log10(axis.d_lower), np.log10(axis.d_upper)
-    delta = sum(type(mode).binned(u_lower, u_upper, mode.params) for mode in modes)
+    delta = sum(
+        (type(mode).binned(u_lower, u_upper, mode.params) for mode in modes),
+        start=np.zeros(axis.n_bins),
+    )
 
     return SizeDistribution(quantity=Quantity.NUMBER, axis=axis, delta=delta)
 

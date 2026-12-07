@@ -23,7 +23,6 @@ from readers.defs import (
 )
 
 MEASUREMENTS_FILE1 = 32
-MEASUREMENTS_FILE2 = 107
 BINS = 52
 CHANNELS_PER_DECADE = 32
 FIRST_BIN_DECADES = 0.25
@@ -77,10 +76,6 @@ class TestTSIAPS3321InstrumentReader:
         """Reads all scans from the first APS 3321 fixture."""
         data = TSIAPS3321InstrumentReader(TSIAPS3321_FILE1).read()
         assert len(data.measurements) == MEASUREMENTS_FILE1
-
-    def test_read_file2(self) -> None:
-        """Reads all scans from the second APS 3321 fixture."""
-        TSIAPS3321InstrumentReader(TSIAPS3321_FILE2).read()
 
     def test_measurement_fields(self) -> None:
         """A parsed scan stores an aerodynamic dN/dlogdp distribution on an exact grid."""

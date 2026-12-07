@@ -81,7 +81,7 @@ class Measurement(BaseModel, Debuggable):
         return self
 
     @overload
-    def __getitem__(self, key: Quantity) -> Self: ...
+    def __getitem__(self, key: Quantity) -> Self: ...  # type: ignore[overload-overlap]  # a Quantity never equals a DataTypeStr
 
     @overload
     def __getitem__(self, key: DataType) -> FloatArray: ...

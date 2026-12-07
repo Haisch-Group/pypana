@@ -54,7 +54,7 @@ if TYPE_CHECKING:  # pragma: no cover
             Returns:
                 Whether the read test succeeded.
             """
-            pass
+            ...
 
         def read(self) -> InstrumentData:
             """Read the given file and convert its data into the pypana format.
@@ -65,7 +65,7 @@ if TYPE_CHECKING:  # pragma: no cover
             Raises:
                 ReadError: If an error occurs while reading the file.
             """
-            pass
+            ...
 else:
     # this is the actual definition
     SmartReader = _SmartReader

@@ -100,9 +100,9 @@ class SizeDistribution(BaseModel, Debuggable):
 
     def _invalidate_caches(self) -> None:
         """Invalidates values for cached properties."""
-        for key in list(self.__dict__):
+        for key in list(vars(self)):
             if key not in type(self).model_fields:
-                self.__dict__.pop(key)
+                vars(self).pop(key)
                 self._action_log.append(f"invalidated {key}")
 
     @model_validator(mode="after")
@@ -227,7 +227,7 @@ class SizeDistribution(BaseModel, Debuggable):
             upper += high
             edges.append(edges[-1] + len(start))
 
-        def binned(_: FloatArray | None, *params: np.floating) -> FloatArray:
+        def binned(_: FloatArray | None, *params: float) -> FloatArray:
             summed = np.zeros(u_lower.size)
 
             for family, begin, end in zip(families, edges[:-1], edges[1:], strict=True):
@@ -247,7 +247,7 @@ class SizeDistribution(BaseModel, Debuggable):
         )
 
         fitted = [
-            family.from_params(popt[begin:end])
+            family.from_params(popt[begin:end].tolist())
             for family, begin, end in zip(families, edges[:-1], edges[1:], strict=True)
         ]
         fit = fitted[0] if modes == 1 else MixtureFit(fitted)

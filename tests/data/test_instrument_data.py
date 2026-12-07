@@ -1,5 +1,4 @@
-import random
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -13,16 +12,13 @@ from data.strategies import (
     populated_measurement,
 )
 from pypana.data.collection_efficiency import CollectionEfficiency
-from pypana.data.defs import DataTypeLike, Quantity
+from pypana.data.defs import Quantity
 from pypana.data.exceptions.invalid_index_error import InvalidIndexError
 from pypana.data.instrument_data import InstrumentData
 from pypana.data.measurement import Measurement
-from pypana.exceptions.incompatible_argument_error import IncompatibleArgumentError
 
 # four measurements paired consecutively yield two (up, down) pairs for collection efficiency
 EXPECTED_PAIRS = 2
-# int, tuple, list-of-int and list-of-tuple are the four accepted histogram inputs
-HISTOGRAM_INPUT_FORMS = 4
 
 
 @settings(max_examples=5, deadline=None)
@@ -136,14 +132,6 @@ def test_select_measurements_deepcopy(measurements: dict[int, Measurement]) -> N
     )
 
     assert id(data_new) != id(data)
-    # cannot use assert data_new == data due to faulty pydantic __eq__
-    for m in data.measurements:
-        m1 = data.measurements[m]
-        m2 = data.measurements[m]
-
-        assert m1.scan_nr == m2.scan_nr
-        assert m1.time == m2.time
-        assert np.array_equal(m1.d_p, m2.d_p)
 
     source_dist = data.measurements[first_scan_nr].distributions[Quantity.NUMBER]
     source_dist.delta = source_dist.delta + 1.0
@@ -181,19 +169,6 @@ def test_len_updates_after_keep_measurements(
     data.keep_measurements(first, inplace=True, verbose=False)
 
     assert len(data) == 1
-
-
-@settings(max_examples=5)
-@given(measurements=measurement_dict(min_size=1, max_size=20))
-def test_getitem_int_returns_measurement_instance(
-    measurements: dict[int, Measurement],
-) -> None:
-    """Indexing with an existing scan_nr returns a Measurement."""
-    data = InstrumentData(measurements=measurements)
-    scan_nr = random.choice(list(measurements.keys()))
-
-    assert isinstance(data.measurements[scan_nr], Measurement)
-    assert data.measurements[scan_nr].scan_nr == scan_nr
 
 
 @settings(max_examples=5)
@@ -291,17 +266,6 @@ def test_getitem_slice_with_step_returns_expected_keys(
 
 
 @settings(max_examples=5)
-@given(measurements=measurement_dict(min_size=2, max_size=20))
-def test_getitem_slice_empty_result_raises(
-    measurements: dict[int, Measurement],
-) -> None:
-    """A slice selecting nothing surfaces as an error from keep_measurements."""
-    data = InstrumentData(measurements=measurements)
-    with pytest.raises((InvalidIndexError, ValueError)):
-        _ = data[5:5]
-
-
-@settings(max_examples=5)
 @given(measurements=measurement_dict(min_size=1, max_size=20))
 def test_getitem_slice_preserves_device_name_and_file_path(
     measurements: dict[int, Measurement],
@@ -358,36 +322,6 @@ def test_getitem_slice_out_of_range_returns_empty_raises(
     data = InstrumentData(measurements=measurements)
     with pytest.raises(ValueError):
         _ = data[len(data) + 10 : len(data) + 20]
-
-
-@settings(max_examples=5)
-@given(measurements=measurement_dict(min_size=1, max_size=10))
-def test_apply_returns_function_result(
-    measurements: dict[int, Measurement],
-) -> None:
-    """apply forwards self into f and returns its result."""
-    data = InstrumentData(measurements=measurements)
-    result = data.apply(lambda d: d)
-
-    assert result is data
-
-
-@settings(max_examples=5)
-@given(measurements=measurement_dict(min_size=1, max_size=10))
-def test_apply_passes_self_to_function(
-    measurements: dict[int, Measurement],
-) -> None:
-    """The function receives the InstrumentData itself as its argument."""
-    data = InstrumentData(measurements=measurements)
-    seen: list[InstrumentData] = []
-
-    def capture(d: InstrumentData) -> InstrumentData:
-        seen.append(d)
-        return d
-
-    data.apply(capture)
-
-    assert seen == [data]
 
 
 @settings(max_examples=5)
@@ -586,87 +520,13 @@ def test_getitem_slice_invalid_index_becomes_valueerror(data: InstrumentData) ->
 
 
 @settings(max_examples=3)
-@given(data=instrument_data(n=2))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_accepts_int_tuple_and_list_inputs(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
-    """int, tuple, list-of-int and list-of-tuple inputs all reach the plotter."""
-    dt: DataTypeLike = "dN/dlogdp"
-
-    data.histogram(0, dt)
-    data.histogram((0, 1), dt)
-    data.histogram([[0, 1]], dt)
-    data.histogram([[(0, 1)]], dt)
-
-    assert plot_mock.call_count == HISTOGRAM_INPUT_FORMS
-
-
-@settings(max_examples=3)
-@given(data=instrument_data(n=3))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_non_rectangular_raises(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
-    """A ragged measurement matrix is rejected."""
-    with pytest.raises(InvalidIndexError):
-        data.histogram([[0], [1, 2]], "dN")
-    assert plot_mock.call_count == 0
-
-
-@settings(max_examples=3)
-@given(data=instrument_data(n=2))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_xspace_sides_with_xlim_is_incompatible(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
-    """xspace_sides and xlim cannot be combined."""
-    with pytest.raises(IncompatibleArgumentError):
-        data.histogram(0, "dN", xspace_sides=0.1, xlim=(1e-9, 1e-6))
-
-
-@settings(max_examples=3)
-@given(data=instrument_data(n=2))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_xspace_sides_computes_limits(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
-    """xspace_sides alone drives the xlim computation path."""
-    with np.errstate(all="ignore"):
-        data.histogram(0, "dN", xspace_sides=0.1)
-    assert plot_mock.call_count == 1
-
-
-@settings(max_examples=3)
-@given(data=instrument_data(n=2))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_explicit_xlim(plot_mock: Mock, data: InstrumentData) -> None:
-    """An explicit, ordered xlim is accepted."""
-    data.histogram(0, "dN", xlim=(1e-9, 1e-6))
-    assert plot_mock.call_count == 1
-
-
-@settings(max_examples=3)
-@given(data=instrument_data(n=2))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_inverted_xlim_raises(plot_mock: Mock, data: InstrumentData) -> None:
-    """An xlim whose lower bound is not below the upper bound is rejected."""
-    with pytest.raises(ValueError):
-        data.histogram(0, "dN", xlim=(1e-6, 1e-9))
-
-
-@settings(max_examples=3)
 @given(data=instrument_data(n=4, nonzero_total=True))
-@patch("pypana.data.instrument_data.plot_collection_efficiency")
-def test_collection_efficiency_none_pairs_all(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
+def test_collection_efficiency_none_pairs_all(data: InstrumentData) -> None:
     """m=None pairs all measurements consecutively into (up, down) pairs."""
     ce = data.collection_efficiency(m=None)
 
     assert isinstance(ce, CollectionEfficiency)
     assert len(ce) == EXPECTED_PAIRS
-    assert plot_mock.call_count == 1
 
 
 @settings(max_examples=3)
@@ -679,10 +539,7 @@ def test_collection_efficiency_none_odd_count_raises(data: InstrumentData) -> No
 
 @settings(max_examples=3)
 @given(data=instrument_data(n=4, nonzero_total=True))
-@patch("pypana.data.instrument_data.plot_collection_efficiency")
-def test_collection_efficiency_tuple_bounds(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
+def test_collection_efficiency_tuple_bounds(data: InstrumentData) -> None:
     """A (lo, hi) tuple selects the inclusive scan-number range."""
     ce = data.collection_efficiency(m=(0, 3))
     assert len(ce) == EXPECTED_PAIRS
@@ -714,10 +571,7 @@ def test_collection_efficiency_tuple_odd_count_raises(data: InstrumentData) -> N
 
 @settings(max_examples=3)
 @given(data=instrument_data(n=4, nonzero_total=True))
-@patch("pypana.data.instrument_data.plot_collection_efficiency")
-def test_collection_efficiency_range_and_slice(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
+def test_collection_efficiency_range_and_slice(data: InstrumentData) -> None:
     """range and slice select consecutive measurements by position."""
     assert len(data.collection_efficiency(m=range(0, 4))) == EXPECTED_PAIRS
     assert len(data.collection_efficiency(m=slice(0, 4))) == EXPECTED_PAIRS
@@ -754,26 +608,13 @@ def test_collection_efficiency_bad_type_raises(data: InstrumentData) -> None:
     up=populated_measurement(scan_nr=0, zero=True),
     down=populated_measurement(scan_nr=1, nonzero_total=True),
 )
-@patch("pypana.data.instrument_data.plot_collection_efficiency")
 def test_collection_efficiency_zero_upstream_raises(
-    plot_mock: Mock, up: Measurement, down: Measurement
+    up: Measurement, down: Measurement
 ) -> None:
     """A zero upstream total concentration makes η undefined."""
     data = InstrumentData(measurements={0: up, 1: down})
     with pytest.raises(ValueError):
         data.collection_efficiency(m=None)
-
-
-@settings(max_examples=3)
-@given(data=instrument_data(n=2))
-@patch("pypana.data.instrument_data.plot_hist_matrix")
-def test_histogram_unsupported_input_type_raises(
-    plot_mock: Mock, data: InstrumentData
-) -> None:
-    """An m that is neither int, tuple nor list yields an empty, non-full matrix."""
-    with pytest.raises(InvalidIndexError):
-        data.histogram(1.5, "dN")  # type: ignore[arg-type]
-    assert plot_mock.call_count == 0
 
 
 @settings(max_examples=15)

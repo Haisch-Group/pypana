@@ -13,7 +13,7 @@ D_P = np.geomspace(1e-9, 1e-4, 400)
 @given(mode=lognormal_modes())
 def test_cdf_and_pdf_match_scipy(mode: LogNormalMode) -> None:
     """The functions equal scipy's lognormal with the shape ln(GSD) and the scale of the geometric mean."""
-    s, scale = np.log(mode.geo_std_dev), mode.geo_mean
+    s, scale = float(np.log(mode.geo_std_dev)), float(mode.geo_mean)
     expected_pdf = lognorm.pdf(D_P, s=s, scale=scale)
 
     np.testing.assert_allclose(
