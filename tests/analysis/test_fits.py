@@ -32,6 +32,7 @@ def make_ce(d_p: np.ndarray, eta: np.ndarray) -> CollectionEfficiency:
         eta=np.asarray(eta, dtype=float),
         upstream_scan_nrs=list(range(0, 2 * n, 2)),
         downstream_scan_nrs=list(range(1, 2 * n, 2)),
+        diameter_type="mobility",
     )
 
 

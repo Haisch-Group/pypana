@@ -1,4 +1,3 @@
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -9,10 +8,7 @@ from pypana.data.exceptions.invalid_index_error import InvalidIndexError
 @given(st.lists(st.integers(), max_size=10, unique=True) | st.none())
 def test_invalid_index_error(indices: list[int] | None) -> None:
     """Test that supplied indices appear in textual output."""
-    with pytest.raises(InvalidIndexError) as excinfo:
-        raise InvalidIndexError(invalid_indices=indices)
-
-    error_message = str(excinfo.value)
+    error_message = str(InvalidIndexError(invalid_indices=indices))
 
     if not indices:
         return

@@ -5,23 +5,11 @@ This short example walks through computing the size-resolved collection efficien
 size-selective device - such as an impactor - from paired upstream and downstream measurements,
 and extracting its cut diameter.
 
-Set-up
-------
-
-Although you can skip this part (pypana imitates other libraries' defaults), when exporting plots you might want to
-customize their appearance. See the :doc:`/tutorials/themes` tutorial for a more comprehensive overview.
-
-First, we load pypana and set the theme.
-
-.. code-block:: python
-
-    from pypana.config import settings
-    from pypana.plots.themes.tol7 import Tol7Theme
-
-    # other available ready-to-use options: Tab10Theme, IBMTheme, Tol3Theme, ...
-    # explicitly plots light-mode plots even with IDEs set to dark-mode
-    settings.THEME = Tol7Theme
-    settings.THEME.set_mode("light")
+.. tip::
+    All figures are interactive when you run the code: hover for values, zoom with the mouse, and click legend
+    entries to hide them. The images on this page are static exports.
+    The notebook :download:`collection_efficiency.ipynb <../../../JupyterNotebooks/tutorials/collection_efficiency.ipynb>`
+    holds the code of this tutorial, already executed.
 
 Loading the data
 ----------------
@@ -34,16 +22,10 @@ pick the correct reader for us.
     (the undisturbed aerosol) and once *downstream* (after the device removed part of it). This tutorial
     uses :file:`/ExampleFiles/20250822_PALAS_WELAS.txt`, which holds upstream and downstream measurements
     for several sizes - but not in a tidy order, so matching each upstream scan to its downstream
-    partner is part of the work below.
+    partner is part of the work below. The paths are relative to :file:`/JupyterNotebooks/tutorials`.
 
-.. code-block:: python
-
-    from pypana.readers import SmartReader
-
-    FILE_PATH = "../ExampleFiles/20250822_PALAS_WELAS.txt"
-    data = SmartReader(FILE_PATH).read()
-
-    print(len(data))  # 14 measurements -> 7 (upstream, downstream) pairs
+.. literalinclude:: code/collection_efficiency/01_load.py
+    :language: python
 
 The measurements rarely give a clean efficiency curve straight away. Two preparation steps come first:
 cleaning each distribution, then arranging the trusted pairs.
@@ -61,11 +43,8 @@ in place.
 Here every scan is cut to 0.35-10 µm except the 0.4 µm pair (scans 4 and 5), whose mode sits at the low
 end and would be removed by the cut, so it keeps its full distribution:
 
-.. code-block:: python
-
-    for key, m in data.measurements.items():
-        if key not in (4, 5):        # leave the 0.4 µm pair un-cut
-            m.cut((0.35e-6, 10e-6))  # bounds in metres: drop the secondary modes
+.. literalinclude:: code/collection_efficiency/02_cut.py
+    :language: python
 
 .. tip::
     There are multiple ways to do this. Because
@@ -88,10 +67,8 @@ consecutive ``(upstream, downstream)`` pairs. Use
 each upstream directly before its downstream. Here we keep the five clean pairs (0.4, 0.7, 1.2, 1.8 and
 2.0 µm):
 
-.. code-block:: python
-
-    # (upstream, downstream) scan keys for the 0.4, 0.7, 1.2, 1.8 and 2.0 µm pairs
-    data.permute([5, 4, 2, 3, 12, 13, 10, 11, 8, 9])
+.. literalinclude:: code/collection_efficiency/03_permute.py
+    :language: python
 
 .. hint::
     ``permute`` both reorders **and** drops anything you leave out, re-keying the survivors to ``0, 1, 2, …``.
@@ -105,25 +82,32 @@ For each pair the method computes the fraction the device removed,
 
     \eta = 1 - \frac{N_\text{down}}{N_\text{up}},
 
-where :math:`N` is the total number concentration of a measurement. Each :math:`\eta` is plotted against the
+where :math:`N` is the total number concentration of a measurement. Each :math:`\eta` belongs to the
 geometric mean diameter (:attr:`~pypana.data.measurement.Measurement.geo_mean`) of the upstream
-measurement - the size of the particles presented to the device - and, by default, a sigmoid is fitted to
-extract the cut diameter :math:`d_{50}`, the size at which half of the particles are collected.
+measurement - the size of the particles presented to the device.
+:func:`~pypana.analysis.fits.fit_collection_efficiency` then fits a sigmoid to extract the cut diameter
+:math:`d_{50}`, the size at which half of the particles are collected.
 
-A wide ``xlim`` draws the fitted curve well beyond the data points so full S-shape is shown (the curve
-is otherwise only drawn between the smallest and largest data point); ``ylim`` pins the axis to the
+.. literalinclude:: code/collection_efficiency/04_compute.py
+    :language: python
+
+Computing and plotting are separate: the method returns a
+:class:`~pypana.data.collection_efficiency.CollectionEfficiency` without plotting anything, so :math:`d_{50}` is
+available for your own tables, and a result could also come from two different instruments.
+
+Plotting the efficiency
+-----------------------
+
+:class:`~pypana.plots.efficiency.plot.CollectionEfficiencyPlot` shows the result, and elements are added with ``+``
+as for every plot (see :doc:`/tutorials/plotting`). :class:`~pypana.plots.efficiency.elements.EfficiencyFit` draws the
+fitted curve. A wide ``diameter_range`` draws it well beyond the data points so the full S-shape is shown (the curve
+is otherwise only drawn between the smallest and largest data point); the y limits pin the axis to the
 full 0-100 % efficiency range.
 
-.. code-block:: python
+.. literalinclude:: code/collection_efficiency/05_plot.py
+    :language: python
 
-    ce = data.collection_efficiency(fit="sigmoid", xlim=(0.3e-6, 4e-6), ylim=(0, 1))
-
-    print(f"cut diameter d50 = {ce.d_50 * 1e6:.2f} µm")  # ~0.97 µm
-
-The method both plots the curve and returns a :class:`~pypana.data.collection_efficiency.CollectionEfficiency`
-object for further use (see :ref:`ce-result` below).
-
-.. figure:: /_static/collection_efficiency/ce_default.svg
+.. figure:: /_static/collection_efficiency/05_plot.svg
     :alt: Collection efficiency with a sigmoid fit
     :width: 100%
 
@@ -131,68 +115,62 @@ object for further use (see :ref:`ce-result` below).
     crossing.
 
 Choosing the fit
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
-The ``fit`` argument selects the model overlaid on the data points:
+The ``model`` argument of :func:`~pypana.analysis.fits.fit_collection_efficiency` selects the fitted curve:
 
 * ``"sigmoid"`` (default) - a symmetric 0 %/100 % curve; reports :math:`d_{50}`.
 * ``"gompertz"`` - allows asymmetric asymptotes for skewed efficiency curves.
-* ``None`` - plots only the data points, no fit.
 
-.. code-block:: python
+Without :class:`~pypana.plots.efficiency.elements.EfficiencyFit`, the plot shows only the data points.
 
-    ce = data.collection_efficiency(fit="gompertz")
+.. literalinclude:: code/collection_efficiency/06_gompertz.py
+    :language: python
 
-    ce = data.collection_efficiency(fit=None)  # data points only
+.. literalinclude:: code/collection_efficiency/07_points.py
+    :language: python
 
-.. figure:: /_static/collection_efficiency/ce_points.svg
-    :alt: Collection efficiency data points without a fit
-    :width: 100%
+.. grid:: 2
 
-    The efficiency data points with ``fit=None`` - useful to inspect the pairs before committing to a model.
+    .. grid-item::
+
+        .. figure:: /_static/collection_efficiency/06_gompertz.svg
+
+            The same pairs with a Gompertz fit.
+
+    .. grid-item::
+
+        .. figure:: /_static/collection_efficiency/07_points.svg
+
+            The data points only - useful to inspect the pairs before committing to a model.
 
 .. warning::
     The fit-functions are currently an early implementation and may not be fully working. The ``sigmoid`` function
-    will always fit between ``0.0`` and ``1.0``.
+    will always fit between ``0.0`` and ``1.0``. Without the preparation above, the pairs form no S-shape at all
+    (some efficiencies are even negative) and the Gompertz fit does not converge.
 
 .. _ce-result:
 
 Reading the result
-~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~
 
-Besides plotting, the returned :class:`~pypana.data.collection_efficiency.CollectionEfficiency` holds every
+Besides plotting, the :class:`~pypana.data.collection_efficiency.CollectionEfficiency` holds every
 number for your own tables and plots.
 
-.. code-block:: python
-
-    ce = data.collection_efficiency()
-
-    print(ce.d_50)             # cut diameter [m] (only when a fit was performed)
-    print(ce.d_p, ce.eta)      # per-pair upstream diameter [m] and efficiency
-    print(ce.fit_r_squared)    # goodness of fit
-    print(ce.upstream_scan_nrs, ce.downstream_scan_nrs)  # which scans formed each pair
+.. literalinclude:: code/collection_efficiency/08_result.py
+    :language: python
 
 Making it pretty
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
-Like :meth:`~pypana.data.instrument_data.InstrumentData.histogram`, cosmetic matplotlib arguments are passed
-with a target prefix - ``scatter_`` for the data points, ``fit_`` for the fitted curve, ``grid_`` for the
-grid, and ``legend_`` for the legend. Labels accept a lambda that receives the
-:class:`~pypana.data.collection_efficiency.CollectionEfficiency` object.
+:class:`~pypana.plots.efficiency.elements.EfficiencyPoints` styles the data points and
+:class:`~pypana.plots.efficiency.elements.EfficiencyFit` the fitted curve, both with their own label; the
+settings of :doc:`/tutorials/plotting` work as for every plot.
 
-.. code-block:: python
+.. literalinclude:: code/collection_efficiency/09_pretty.py
+    :language: python
 
-    ce = data.collection_efficiency(
-        fit="sigmoid",
-        title="Impactor collection efficiency",
-        scatter_color="C1",
-        scatter_marker="s",
-        fit_label=lambda ce: f"sigmoid, d50 = {ce.d_50 * 1e6:.2f} µm",
-        xlim=(0.3e-6, 4e-6),
-        ylim=(0, 1),
-    )
-
-.. figure:: /_static/collection_efficiency/ce_styled.svg
+.. figure:: /_static/collection_efficiency/09_pretty.svg
     :alt: Styled collection efficiency
     :width: 100%
 
@@ -202,14 +180,17 @@ Conclusion
 ----------
 
 The showcased plots only cover a few arguments of the
-:meth:`~pypana.data.instrument_data.InstrumentData.collection_efficiency` method. Please refer to its
-documentation for further details.
+:meth:`~pypana.data.instrument_data.InstrumentData.collection_efficiency` method and the elements of
+:mod:`~pypana.plots.efficiency.elements`. Please refer to their documentation for further details.
 
-The returned :class:`~pypana.data.collection_efficiency.CollectionEfficiency` lets you take the analysis
+The :class:`~pypana.data.collection_efficiency.CollectionEfficiency` lets you take the analysis
 further - tabulate the per-pair efficiencies, compare :math:`d_{50}` across devices, or build your own plot.
 The :doc:`/tutorials/data_manipulation` tutorial will help you with that.
 
 For further quick reference, here are all arguments:
 
 .. automethod:: pypana.data.instrument_data.InstrumentData.collection_efficiency
+   :noindex:
+
+.. autofunction:: pypana.analysis.fits.fit_collection_efficiency
    :noindex:

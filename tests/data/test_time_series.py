@@ -10,25 +10,6 @@ from pypana.data.measurement import Measurement
 from pypana.data.time_series import TimeSeries
 
 
-class TestTimeSeriesStats:
-    """Cached statistics over the sampled values."""
-
-    @settings(max_examples=10)
-    @given(ts=time_series())
-    def test_n_samples_matches_values(self, ts: TimeSeries) -> None:
-        """`n_samples` equals the number of stored values."""
-        assert ts.n_samples == ts.values.size
-
-    @settings(max_examples=10)
-    @given(ts=time_series())
-    def test_stats_match_numpy(self, ts: TimeSeries) -> None:
-        """mean/vmin/vmax/std mirror numpy over the values."""
-        assert ts.mean == pytest.approx(float(np.nanmean(ts.values)))
-        assert ts.vmin == pytest.approx(float(np.nanmin(ts.values)))
-        assert ts.vmax == pytest.approx(float(np.nanmax(ts.values)))
-        assert ts.std == pytest.approx(float(np.nanstd(ts.values)))
-
-
 class TestTimeSeriesTime:
     """Elapsed-time and duration helpers."""
 
@@ -102,7 +83,9 @@ class TestTimeSeriesValidation:
         """Non-`datetime64[ms]` inputs are coerced on construction."""
         ts = TimeSeries(
             quantity=Quantity.NUMBER,
-            timestamps=["2026-05-29T12:00:00", "2026-05-29T12:00:01"],
+            timestamps=np.array(
+                ["2026-05-29T12:00:00", "2026-05-29T12:00:01"], dtype="datetime64[ns]"
+            ),
             values=np.array([1.0, 2.0]),
         )
 

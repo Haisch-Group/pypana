@@ -108,9 +108,9 @@ class Measurement(BaseModel, Debuggable):
 
     def _invalidate_caches(self) -> None:
         """Invalidates values for cached properties."""
-        for key in list(self.__dict__):
+        for key in list(vars(self)):
             if key not in type(self).model_fields:
-                self.__dict__.pop(key)
+                vars(self).pop(key)
                 self._action_log.append(f"invalidated {key}")
 
     @model_validator(mode="after")

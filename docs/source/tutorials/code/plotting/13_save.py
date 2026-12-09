@@ -1,0 +1,3 @@
+fitted.save("fitted.html")  # interactive, works offline
+fitted.save("fitted.svg")  # or .png, .pdf, ...
+# fitted.show()  # opens the plot from a script

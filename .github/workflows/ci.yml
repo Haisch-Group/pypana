@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   lint-typecheck-test:
-    name: ruff check, format, mypy, and coverage
+    name: ruff, mypy, pyright, coverage and docs
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -28,9 +28,9 @@ jobs:
 
       - name: install dependencies
         run: |
-          uv sync --all-extras --dev
+          uv sync --all-extras --all-groups
           sudo apt-get update
           sudo apt-get install -y python3-tk
 
       - name: run pre-commit
-        run: uv run pre-commit run --all-files
+        run: uv run pre-commit run --all-files --hook-stage pre-push

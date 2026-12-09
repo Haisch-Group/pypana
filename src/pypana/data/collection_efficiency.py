@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from scipy.stats import t
 
 from pypana.analysis.types import FitModel
+from pypana.data.bin_axis import DiameterTypes
 from pypana.data.measurement import FloatArray
 
 _D_50_ETA = 0.5
@@ -30,6 +31,9 @@ class CollectionEfficiency(BaseModel):
     )
     downstream_scan_nrs: list[int] = Field(
         description="Scan numbers of the downstream measurements, in pair order."
+    )
+    diameter_type: DiameterTypes = Field(
+        description="Physical basis of the diameters, that of the upstream measurements."
     )
 
     fit_model: FitModel | None = Field(
@@ -74,7 +78,7 @@ class CollectionEfficiency(BaseModel):
             if not (d < _D_50_ETA < a):
                 raise ValueError  # asymptotes don't bracket 0.5
             inner = (_D_50_ETA - d) / (a - d)
-            return x0 - math.log(-math.log(inner)) / _b
+            return x0 * math.exp(-math.log(-math.log(inner)) / _b)
 
         raise ValueError
 

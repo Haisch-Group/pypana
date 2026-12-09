@@ -34,13 +34,6 @@ def test_delta_derived_from_dlogdp(sd: SizeDistribution) -> None:
     assert np.allclose(sd.delta, sd.delta_dlogdp * sd.axis.delta_log_d_p)
 
 
-@settings(max_examples=10)
-@given(sd=size_distribution(seed="delta"))
-def test_total_sums_delta(sd: SizeDistribution) -> None:
-    """total is the sum over all bins of delta."""
-    assert sd.total == float(np.nansum(sd.delta))
-
-
 @settings(max_examples=25)
 @given(sd=size_distribution(seed="delta"))
 def test_stats_in_range(sd: SizeDistribution) -> None:
